@@ -12,7 +12,7 @@ fn list_runs_returns_history_in_a_text_block() {
     fs::create_dir_all(dir.join("runs/demo")).unwrap();
     fs::write(
         dir.join("runs/demo/outcome.json"),
-        r#"{"task":"demo","outcome":"completed: ok","steps":3}"#,
+        r#"{"task":"demo","outcome":"completed: effect=unchanged","steps":3}"#,
     )
     .unwrap();
     let mut server = Command::new(env!("CARGO_BIN_EXE_cua-hub"))
@@ -33,6 +33,7 @@ fn list_runs_returns_history_in_a_text_block() {
     });
     writeln!(server.stdin.take().unwrap(), "{request}").unwrap();
     let output = server.wait_with_output().unwrap();
+    let audit = fs::read(dir.join("audit.jsonl")).unwrap();
     fs::remove_dir_all(dir).unwrap();
     assert!(output.status.success());
 
@@ -47,5 +48,7 @@ fn list_runs_returns_history_in_a_text_block() {
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0]["task"], "demo");
     assert_eq!(runs[0]["steps"], 3);
-    assert_eq!(runs[0]["outcome"], "completed: ok");
+    assert_eq!(runs[0]["outcome"], "completed: effect=unchanged");
+    let entry: Value = serde_json::from_slice(&audit).unwrap();
+    assert_eq!(entry["effect"], "read_only");
 }
