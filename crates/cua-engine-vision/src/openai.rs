@@ -767,14 +767,7 @@ fn parse_responses_single_action(raw: &Value) -> Result<Action> {
         }),
         "screenshot" => Ok(Action::Screenshot),
         "zoom" => {
-            let x = raw["x"]
-                .as_i64()
-                .and_then(|n| i32::try_from(n).ok())
-                .unwrap_or(0);
-            let y = raw["y"]
-                .as_i64()
-                .and_then(|n| i32::try_from(n).ok())
-                .unwrap_or(0);
+            let Point { x, y } = coord("x", "y")?;
             let w = raw["width"]
                 .as_u64()
                 .and_then(|n| u32::try_from(n).ok())
@@ -870,6 +863,21 @@ pub fn parse_responses_computer_output(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_rejects_invalid_origins_instead_of_defaulting_to_zero() {
+        for action in [
+            json!({"type": "zoom", "y": 0, "width": 10, "height": 20}),
+            json!({"type": "zoom", "x": i64::MAX, "y": 0, "width": 10, "height": 20}),
+            json!({"type": "zoom", "x": 0, "y": "bad", "width": 10, "height": 20}),
+        ] {
+            let response = json!({"output": [{"type": "computer_call", "action": action}]});
+            assert!(matches!(
+                parse_responses_computer_output(&response),
+                Err(Error::InvalidAction(_))
+            ));
+        }
+    }
 
     #[test]
     fn responses_api_parses_batched_computer_call_and_escalates_safety_checks() {

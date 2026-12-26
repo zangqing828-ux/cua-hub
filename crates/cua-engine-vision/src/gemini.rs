@@ -358,10 +358,18 @@ pub fn parse_gemini_function_call(call: &Value, width: u32, height: u32) -> Resu
                     "{name} `region` must have 4 elements [x1, y1, x2, y2]"
                 )));
             }
-            let x1 = denorm_coord(region[0].as_f64().unwrap_or(0.0), width);
-            let y1 = denorm_coord(region[1].as_f64().unwrap_or(0.0), height);
-            let x2 = denorm_coord(region[2].as_f64().unwrap_or(0.0), width);
-            let y2 = denorm_coord(region[3].as_f64().unwrap_or(0.0), height);
+            let edge = |i: usize, dimension| {
+                region[i]
+                    .as_f64()
+                    .map(|v| denorm_coord(v, dimension))
+                    .ok_or_else(|| {
+                        Error::InvalidAction(format!("{name} region[{i}] must be numeric"))
+                    })
+            };
+            let x1 = edge(0, width)?;
+            let y1 = edge(1, height)?;
+            let x2 = edge(2, width)?;
+            let y2 = edge(3, height)?;
             if x2 <= x1 || y2 <= y1 {
                 return Err(Error::InvalidAction(format!(
                     "{name} invalid region [{x1},{y1},{x2},{y2}]"
@@ -524,6 +532,18 @@ mod tests {
             body["tools"][0]["computer_use"]["enable_prompt_injection_detection"],
             true
         );
+    }
+
+    #[test]
+    fn zoom_rejects_nonnumeric_region_coordinates() {
+        let call = json!({
+            "name": "zoom_region",
+            "args": {"region": [null, 100, 300, 400]}
+        });
+        assert!(matches!(
+            parse_gemini_function_call(&call, 1280, 800),
+            Err(Error::InvalidAction(_))
+        ));
     }
 
     #[test]

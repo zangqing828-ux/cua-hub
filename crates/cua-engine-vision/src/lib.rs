@@ -764,8 +764,8 @@ fn parse_tool_input(input: &Value) -> Result<Action> {
             Action::Zoom {
                 x: x1,
                 y: y1,
-                width: (x2 - x1) as u32,
-                height: (y2 - y1) as u32,
+                width: x2.abs_diff(x1),
+                height: y2.abs_diff(y1),
             }
         }
         other => {
@@ -1092,6 +1092,23 @@ mod tests {
             "scroll_amount": i64::MAX
         }))
         .is_err());
+    }
+
+    #[test]
+    fn zoom_accepts_the_full_span_of_signed_endpoints() {
+        let call = tool_use(
+            "wide",
+            json!({"action": "zoom", "region": [i32::MIN, i32::MIN, i32::MAX, i32::MAX]}),
+        );
+        assert!(matches!(
+            provider().record_assistant_turn(&[call]),
+            Turn::Act(Action::Zoom {
+                x: i32::MIN,
+                y: i32::MIN,
+                width: u32::MAX,
+                height: u32::MAX,
+            })
+        ));
     }
 
     #[test]

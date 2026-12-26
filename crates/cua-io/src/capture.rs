@@ -832,6 +832,8 @@ pub fn encode_png(image: &RgbaImage) -> Result<Vec<u8>> {
 /// Crop a full-resolution rectangular region (`x, y, width, height` in model-space
 /// coordinates scaled by `scale` to physical pixels) from `image` and encode it
 /// as a JPEG without downscaling, returning `(jpeg_bytes, crop_w, crop_h)`.
+/// Both scaled edges are rounded to the nearest pixel. If the resulting
+/// rectangle contains no pixels inside the image, this returns a capture error.
 pub fn crop_region_jpeg(
     image: &RgbaImage,
     x: i32,
@@ -853,24 +855,32 @@ pub fn crop_region_jpeg(
     } else {
         1.0
     };
-    let px = ((x.max(0) as f32) * eff_scale).round() as u32;
-    let py = ((y.max(0) as f32) * eff_scale).round() as u32;
-    let pw = ((width as f32) * eff_scale).round().max(1.0) as u32;
-    let ph = ((height as f32) * eff_scale).round().max(1.0) as u32;
 
-    let clamped_x = px.min(img_w.saturating_sub(1));
-    let clamped_y = py.min(img_h.saturating_sub(1));
-    let clamped_w = pw.min(img_w.saturating_sub(clamped_x)).max(1);
-    let clamped_h = ph.min(img_h.saturating_sub(clamped_y)).max(1);
+    // Round both edges of [start, end) so adjacent crops share a boundary.
+    // Add in i64 before converting to preserve small overlaps at large offsets.
+    let clip_axis = |start: i32, length: u32, limit: u32| -> Result<(u32, u32)> {
+        let start = i64::from(start);
+        let end = start + i64::from(length);
+        let pixel = |edge: i64| ((edge.max(0) as f32 * eff_scale).round() as u32).min(limit);
+        let lo = pixel(start);
+        let hi = pixel(end);
+        if lo >= hi {
+            return Err(Error::Capture(
+                "zoom region has no pixels in the image".into(),
+            ));
+        }
+        Ok((lo, hi - lo))
+    };
+    let (left, w) = clip_axis(x, width, img_w)?;
+    let (top, h) = clip_axis(y, height, img_h)?;
 
-    let sub =
-        image::imageops::crop_imm(image, clamped_x, clamped_y, clamped_w, clamped_h).to_image();
-    let rgb = image::DynamicImage::ImageRgba8(sub).to_rgb8();
+    // The JPEG encoder accepts a borrowed RGBA view directly.
+    let sub = image::imageops::crop_imm(image, left, top, w, h);
     let mut bytes = Vec::new();
     let mut enc = JpegEncoder::new_with_quality(&mut bytes, jpeg_quality);
-    enc.encode_image(&rgb)
+    enc.encode_image(&*sub)
         .map_err(|e| Error::Capture(format!("zoom jpeg encode: {e}")))?;
-    Ok((bytes, clamped_w, clamped_h))
+    Ok((bytes, w, h))
 }
 
 #[cfg(test)]
@@ -934,5 +944,49 @@ mod tests {
         let (_, cw, ch) = crop_region_jpeg(&image, 90, 40, 200, 200, 2.0, 85).unwrap();
         assert_eq!((cw, ch), (20, 20));
         assert!(crop_region_jpeg(&image, 0, 0, 0, 10, 1.0, 85).is_err());
+    }
+
+    #[test]
+    fn zoom_clips_negative_origins_instead_of_shifting_the_region() {
+        let image = RgbaImage::from_pixel(64, 48, Rgba([12, 34, 56, 255]));
+        let (bytes, w, h) = crop_region_jpeg(&image, -4, -2, 12, 6, 2.0, 85).unwrap();
+        assert_eq!((w, h), (16, 8));
+        let decoded = image::load_from_memory(&bytes).unwrap().into_rgb8();
+        assert_eq!(decoded.dimensions(), (w, h));
+    }
+
+    #[test]
+    fn zoom_rounds_shared_edges_once_at_fractional_scales() {
+        let image = RgbaImage::from_fn(32, 32, |x, y| {
+            if (2..15).contains(&x) && (5..15).contains(&y) {
+                Rgba([255, 0, 0, 255])
+            } else {
+                Rgba([0, 0, 255, 255])
+            }
+        });
+        // [1, 10) x [3, 10) maps to [2, 15) x [5, 15).
+        let (bytes, w, h) = crop_region_jpeg(&image, 1, 3, 9, 7, 1.5, 100).unwrap();
+        assert_eq!((w, h), (13, 10));
+        let decoded = image::load_from_memory(&bytes).unwrap().into_rgb8();
+        assert!(decoded.pixels().all(|p| p[0] > 240 && p[2] < 15));
+    }
+
+    #[test]
+    fn zoom_rejects_regions_with_no_intersection_on_either_axis() {
+        let image = RgbaImage::new(16, 8);
+        for (x, y) in [(-4, 0), (8, 0), (0, -4), (0, 4)] {
+            assert!(matches!(
+                crop_region_jpeg(&image, x, y, 4, 4, 2.0, 85),
+                Err(Error::Capture(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn zoom_preserves_a_one_pixel_intersection_across_the_signed_range() {
+        let image = RgbaImage::new(16, 8);
+        let (_, w, h) =
+            crop_region_jpeg(&image, i32::MIN, 0, 2_147_483_649, u32::MAX, 1.0, 85).unwrap();
+        assert_eq!((w, h), (1, 8));
     }
 }

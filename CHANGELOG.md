@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- **修复视觉引擎 `zoom` 区域偏移**：按缩放后的两端坐标取整并裁剪到原图范围，负起点不再把区域整体移入画面，裁剪后没有像素时返回错误。修复 Anthropic 大跨度坐标相减溢出，拒绝 OpenAI Responses 缺失或无效的 `x` / `y` 以及 Gemini 非数值区域坐标。JPEG 直接从原图局部编码，省去中间图像拷贝。
+
 ## 0.4.1 — 2026-12-24
 
 > **分发状态**：GitHub Releases、npm（`cua-hub` / `dsh-plugin-cua-hub`）与 Official MCP Registry 同步发布。本版本集中落地多 AI 能力实测审计后的 P1/P2 修复与文档纠偏（零新增 MCP 工具，严格维持 `8 Super / 18 Core / 60 All` 预算）。
