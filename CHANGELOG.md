@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- **修复 MCP 冒烟脚本的启动和退出问题**。`mcp_smoke.mjs` 和 `mcp_elicit_test.mjs` 在 Linux 和 macOS 上默认运行 `target/debug/cua-hub`，在 Windows 上保留 `.exe` 后缀。两个脚本收到响应后都会清理请求计时器，测试完成后可立即退出。
+
 ## 0.4.1 — 2026-12-24
 
 > **分发状态**：GitHub Releases、npm（`cua-hub` / `dsh-plugin-cua-hub`）与 Official MCP Registry 同步发布。本版本集中落地多 AI 能力实测审计后的 P1/P2 修复与文档纠偏（零新增 MCP 工具，严格维持 `8 Super / 18 Core / 60 All` 预算）。

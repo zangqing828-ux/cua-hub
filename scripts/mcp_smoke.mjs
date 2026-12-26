@@ -3,7 +3,8 @@
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 
-const bin = process.argv[2] ?? './target/debug/cua-hub.exe';
+const bin = process.argv[2] ??
+  (process.platform === 'win32' ? './target/debug/cua-hub.exe' : './target/debug/cua-hub');
 const child = spawn(bin, ['serve'], { stdio: ['pipe', 'pipe', 'inherit'] });
 const rl = readline.createInterface({ input: child.stdout });
 const pending = new Map();
@@ -16,19 +17,20 @@ rl.on('line', (line) => {
     console.error('non-JSON line:', line);
     return;
   }
-  if (msg.id != null && pending.has(msg.id)) {
-    pending.get(msg.id)(msg);
-    pending.delete(msg.id);
-  }
+  pending.get(msg.id)?.(msg);
 });
 
 let nextId = 1;
 function send(method, params) {
   const id = nextId++;
+  let timer;
   return new Promise((resolve, reject) => {
     pending.set(id, resolve);
+    timer = setTimeout(() => reject(new Error(`timeout: ${method}`)), 60000);
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-    setTimeout(() => reject(new Error(`timeout: ${method}`)), 60000);
+  }).finally(() => {
+    clearTimeout(timer);
+    pending.delete(id);
   });
 }
 

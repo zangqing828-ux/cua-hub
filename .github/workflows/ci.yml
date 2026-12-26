@@ -64,6 +64,9 @@ jobs:
       - name: Test upstream watch script
         run: node --test scripts/upstream_watch.test.mjs
 
+      - name: Test MCP smoke scripts with a local stdio fixture
+        run: node --test scripts/mcp_smoke.test.mjs
+
       - name: Check and test DSH plugin
         working-directory: integrations/dsh-plugin
         run: |
