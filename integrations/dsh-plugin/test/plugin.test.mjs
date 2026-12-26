@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import {
   mkdtempSync,
   readFileSync,
@@ -54,7 +55,7 @@ test("buildToolSpecs defines exact 14 tools with valid schemas and renderers", (
   }
 });
 
-test("McpBridge initializes, dispatches tool calls, handles cua_hub_call JSON, and closes cleanly", async () => {
+test("McpBridge initializes, dispatches tool calls, handles cua_hub_call JSON, and closes cleanly", async (t) => {
   const workDir = mkdtempSync(path.join(os.tmpdir(), "dsh-plugin-bridge-"));
   try {
     const mockServerPath = path.join(workDir, "mock-mcp.mjs");
@@ -100,13 +101,46 @@ rl.on("line", (line) => {
 `,
     );
 
-    const bridge = new McpBridge({
+    const createBridge = () => new McpBridge({
       version: "0.2.1",
       binaryPath: process.execPath,
       spawnArgs: [mockServerPath],
       timeoutMs: 5000,
     });
 
+    await t.test("dispose during binary resolution cancels the first tool call", async (t) => {
+      const bridge = createBridge();
+      t.after(() => bridge.close());
+      const tool = buildToolSpecs(bridge).find((s) => s.name === "cua_hub_list_windows");
+      const call = tool.execute({});
+      await bridge.close();
+      const result = await call;
+      assert.equal(result.ok, false);
+      assert.match(result.result, /MCP bridge closed/);
+      assert.equal(bridge.child, null);
+    });
+
+    await t.test("a late exit from the old child leaves the restarted bridge running", async (t) => {
+      const bridge = createBridge();
+      t.after(() => bridge.close());
+      await bridge.ensureStarted();
+      const old = bridge.child;
+      // Delay termination until the next server is ready, regardless of OS scheduling.
+      const kill = t.mock.method(old, "kill", () => true);
+      await bridge.close();
+      kill.mock.restore();
+      t.after(() => old.kill());
+      await bridge.ensureStarted();
+      const current = bridge.child;
+      t.after(() => current.kill());
+      const exited = once(old, "exit");
+      old.kill();
+      await exited;
+      assert.ok(bridge.child === current);
+      assert.equal((await bridge.listTools()).tools.length, 2);
+    });
+
+    const bridge = createBridge();
     try {
       const specs = buildToolSpecs(bridge, { timeoutMs: 5000 });
       const byName = new Map(specs.map((s) => [s.name, s]));

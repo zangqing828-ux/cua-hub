@@ -29,6 +29,7 @@ export class McpBridge {
     this.nextId = 1;
     this.pending = new Map();
     this.startPromise = null;
+    this.cancelStart = null;
     this.initialized = false;
     this.stderrTail = [];
   }
@@ -118,9 +119,17 @@ export class McpBridge {
     if (this.startPromise) {
       return this.startPromise;
     }
+    // Closing the bridge can race both binary resolution and initialization.
+    let closeError;
+    const cancelled = new Promise((_, reject) => {
+      this.cancelStart = (err) => {
+        closeError = err;
+        reject(err);
+      };
+    });
     this.startPromise = (async () => {
       try {
-        const resolved = await resolveBinary({
+        const resolving = resolveBinary({
           version: this.version,
           binaryPath: this.binaryPath,
           cacheDir: this.cacheDir,
@@ -128,6 +137,8 @@ export class McpBridge {
           env: this.env,
           log: this.log,
         });
+        const resolved = await Promise.race([resolving, cancelled]);
+        if (closeError) throw closeError;
         const args =
           this.spawnArgs ?? ["serve", "--tools", this.toolset || "all"];
         const child = spawn(resolved, args, {
@@ -139,9 +150,12 @@ export class McpBridge {
         this.stderrTail = [];
 
         this.rl = createInterface({ input: child.stdout });
-        this.rl.on("line", (line) => this._handleLine(line));
+        this.rl.on("line", (line) => {
+          if (this.child === child) this._handleLine(line);
+        });
 
         child.stderr.on("data", (chunk) => {
+          if (this.child !== child) return;
           const text = chunk.toString("utf8");
           this.stderrTail.push(text);
           if (this.stderrTail.length > 20) {
@@ -149,21 +163,20 @@ export class McpBridge {
           }
         });
 
-        child.on("error", (err) => {
-          this.initialized = false;
-          this.child = null;
-          this._rejectAllPending(err);
-        });
-
-        child.on("exit", (code, signal) => {
-          const tail = this.stderrTail.join("").slice(-500);
+        const onDisconnect = (err) => {
+          if (this.child !== child) return;
           this.initialized = false;
           this.child = null;
           if (this.rl) {
             this.rl.close();
             this.rl = null;
           }
-          this._rejectAllPending(
+          this._rejectAllPending(err);
+        };
+        child.on("error", onDisconnect);
+        child.on("exit", (code, signal) => {
+          const tail = this.stderrTail.join("").slice(-500);
+          onDisconnect(
             new Error(
               `cua-hub MCP exited (code=${code}, signal=${signal})${tail ? `: ${tail}` : ""}`,
             ),
@@ -178,13 +191,14 @@ export class McpBridge {
             version: this.version,
           },
         });
+        if (closeError) throw closeError;
         this._notify("notifications/initialized", {});
         this.initialized = true;
-      } catch (err) {
-        await this.close();
-        throw err;
-      } finally {
         this.startPromise = null;
+        this.cancelStart = null;
+      } catch (err) {
+        if (!closeError) await this.close();
+        throw err;
       }
     })();
     return this.startPromise;
@@ -223,8 +237,12 @@ export class McpBridge {
   }
 
   async close() {
+    const err = new Error("cua-hub MCP bridge closed");
+    this.cancelStart?.(err);
+    this.cancelStart = null;
+    this.startPromise = null;
     this.initialized = false;
-    this._rejectAllPending(new Error("cua-hub MCP bridge closed"));
+    this._rejectAllPending(err);
     if (this.rl) {
       this.rl.close();
       this.rl = null;
