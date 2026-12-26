@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- 修复 MCP `skill(action="run")` 执行录制轨迹时向标准输出写入进度文本、导致客户端无法逐行解析 JSON-RPC 的问题。试运行和实际执行均已修复，CLI `skill run` 仍显示进度。
+
 ## 0.4.1 — 2026-12-24
 
 > **分发状态**：GitHub Releases、npm（`cua-hub` / `dsh-plugin-cua-hub`）与 Official MCP Registry 同步发布。本版本集中落地多 AI 能力实测审计后的 P1/P2 修复与文档纠偏（零新增 MCP 工具，严格维持 `8 Super / 18 Core / 60 All` 预算）。

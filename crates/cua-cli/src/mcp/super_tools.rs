@@ -646,7 +646,11 @@ async fn handle_skill(args: &Value) -> Value {
             }
             let yes = args["yes"].as_bool().unwrap_or(false);
             let allow_high = args["allow_high"].as_bool().unwrap_or(false);
-            match skill_compiler::run_compiled_skill(name, &vars, dry_run, yes, allow_high).await {
+            match skill_compiler::run_trajectory(
+                &skill, &vars, dry_run, yes, allow_high, std::io::sink(),
+            )
+            .await
+            {
                 Ok(()) => tool_ok(json!({
                     "ok": true,
                     "skill": skill.name,

@@ -427,16 +427,29 @@ pub async fn run_compiled_skill(
         }
         return Ok(());
     }
-    let actions = render_skill_actions(&skill, vars)?;
+    run_trajectory(&skill, vars, dry_run, yes, allow_high, std::io::stdout()).await
+}
 
-    println!(
+/// The CLI displays progress, while MCP reserves stdout for JSON-RPC replies.
+pub(crate) async fn run_trajectory(
+    skill: &CompiledSkill,
+    vars: &HashMap<String, String>,
+    dry_run: bool,
+    yes: bool,
+    allow_high: bool,
+    mut progress: impl std::io::Write,
+) -> Result<()> {
+    let actions = render_skill_actions(skill, vars)?;
+
+    writeln!(
+        progress,
         "skill `{}`: {} deterministic steps (0 LLM tokens)",
         skill.name,
         actions.len()
-    );
+    )?;
     for (idx, action) in actions.iter().enumerate() {
         let desc = crate::runner::describe(action);
-        println!("[{:02}] {} {}", idx, action.risk().as_str(), desc);
+        writeln!(progress, "[{:02}] {} {}", idx, action.risk().as_str(), desc)?;
         if dry_run {
             continue;
         }
@@ -451,11 +464,11 @@ pub async fn run_compiled_skill(
             }
             Action::RunCommand { command, shell, .. } => {
                 let out = cua_io::run_command(command, *shell).await?;
-                println!("      -> {}", out.to_note());
+                writeln!(progress, "      -> {}", out.to_note())?;
             }
             Action::InvokeElement { .. } | Action::SetElementValue { .. } => {
                 let note = crate::runner::execute_semantic_action(action).await?;
-                println!("      -> {note}");
+                writeln!(progress, "      -> {note}")?;
             }
             other => {
                 let act = other.clone();
