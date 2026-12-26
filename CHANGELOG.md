@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- 修复非浏览器 `run`、`orchestrate` 及对应 MCP 入口在同一秒启动多次时覆盖默认输出目录的问题。目录重名时自动追加 `-1`、`-2` 等后缀，保留各自的日志和结果。显式指定的 `--run-dir` 保持不变。
+
 ## 0.4.1 — 2026-12-24
 
 > **分发状态**：GitHub Releases、npm（`cua-hub` / `dsh-plugin-cua-hub`）与 Official MCP Registry 同步发布。本版本集中落地多 AI 能力实测审计后的 P1/P2 修复与文档纠偏（零新增 MCP 工具，严格维持 `8 Super / 18 Core / 60 All` 预算）。
