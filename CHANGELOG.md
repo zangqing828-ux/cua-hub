@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- **修复 Steel 浏览器会话泄漏**：`steel_api` 创建会话并返回 ID 后，若缺少 WebSocket 地址或 CDP 连接、目标页附加失败，现会尝试释放该会话，最多等待 5 秒，并保留原始错误。
+
 ## 0.4.1 — 2026-12-24
 
 > **分发状态**：GitHub Releases、npm（`cua-hub` / `dsh-plugin-cua-hub`）与 Official MCP Registry 同步发布。本版本集中落地多 AI 能力实测审计后的 P1/P2 修复与文档纠偏（零新增 MCP 工具，严格维持 `8 Super / 18 Core / 60 All` 预算）。
