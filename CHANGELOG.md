@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- 修复 `skill compile --run-dir` 和 MCP `skill(action="compile", run_dir=…)` 在参数值与动作类型、鼠标按键或命令解释器名称重合时编译失败的问题。参数替换仅作用于输入文本、组合键和命令内容。
+
 ## 0.4.1 — 2026-12-24
 
 > **分发状态**：GitHub Releases、npm（`cua-hub` / `dsh-plugin-cua-hub`）与 Official MCP Registry 同步发布。本版本集中落地多 AI 能力实测审计后的 P1/P2 修复与文档纠偏（零新增 MCP 工具，严格维持 `8 Super / 18 Core / 60 All` 预算）。

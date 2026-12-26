@@ -73,20 +73,26 @@ fn validate_skill_name(name: &str) -> Result<&str> {
     Ok(trimmed)
 }
 
+fn replace_literals_in_string(
+    text: &mut String,
+    bindings: &[(String, String)],
+    used_params: &mut BTreeSet<String>,
+) {
+    for (param, literal) in bindings {
+        if !literal.is_empty() && text.contains(literal.as_str()) {
+            *text = text.replace(literal.as_str(), &format!("{{{{{param}}}}}"));
+            used_params.insert(param.clone());
+        }
+    }
+}
+
 fn replace_literals_in_value(
     value: &mut Value,
     bindings: &[(String, String)],
     used_params: &mut BTreeSet<String>,
 ) {
     match value {
-        Value::String(s) => {
-            for (param, literal) in bindings {
-                if !literal.is_empty() && s.contains(literal.as_str()) {
-                    *s = s.replace(literal.as_str(), &format!("{{{{{param}}}}}"));
-                    used_params.insert(param.clone());
-                }
-            }
-        }
+        Value::String(s) => replace_literals_in_string(s, bindings, used_params),
         Value::Array(arr) => {
             for item in arr {
                 replace_literals_in_value(item, bindings, used_params);
@@ -145,25 +151,26 @@ pub fn compile_from_steps_jsonl(
         }
         let rec: Value = serde_json::from_str(trimmed)
             .with_context(|| format!("parse line {} of {}", line_no + 1, steps_path.display()))?;
-        let mut action_val = rec
+        let action_val = rec
             .get("action")
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("missing `action` on line {}", line_no + 1))?;
-        let pre: Action = serde_json::from_value(action_val.clone())?;
-        if matches!(
-            pre,
+        let mut action: Action = serde_json::from_value(action_val)?;
+        match &mut action {
             Action::Done { .. }
-                | Action::Fail { .. }
-                | Action::CallUser { .. }
-                | Action::Screenshot
-                | Action::Zoom { .. }
-        ) {
-            continue;
+            | Action::Fail { .. }
+            | Action::CallUser { .. }
+            | Action::Screenshot
+            | Action::Zoom { .. } => continue,
+            // Only template payloads. The action tag, mouse button and shell are fixed enums.
+            Action::Type { text, .. }
+            | Action::SetElementValue { text, .. }
+            | Action::Key { combo: text }
+            | Action::RunCommand { command: text, .. } => {
+                replace_literals_in_string(text, param_bindings, &mut used_params);
+            }
+            _ => {}
         }
-        if !param_bindings.is_empty() {
-            replace_literals_in_value(&mut action_val, param_bindings, &mut used_params);
-        }
-        let action: Action = serde_json::from_value(action_val)?;
         let index = rec["index"].as_u64().unwrap_or(line_no as u64) as usize;
         compiled.push(CompiledStep { index, action });
     }
