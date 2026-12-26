@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdtempSync,
@@ -11,6 +11,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   assetFileName,
   ensureBinary,
@@ -18,6 +19,26 @@ import {
   resolveCacheDir,
   resolveTarget,
 } from "../lib/installer.mjs";
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  test(`launcher preserves child termination by ${signal}`, {
+    skip: process.platform === "win32" && "Requires POSIX signal semantics",
+  }, () => {
+    const launcher = fileURLToPath(new URL("../bin/cua-hub.mjs", import.meta.url));
+    const result = spawnSync(
+      process.execPath,
+      [launcher, "-e", `process.kill(process.pid, "${signal}")`],
+      {
+        env: { ...process.env, CUA_HUB_BIN: process.execPath },
+        timeout: 5000,
+        killSignal: "SIGKILL",
+      },
+    );
+    assert.ifError(result.error);
+    assert.equal(result.signal, signal);
+    assert.equal(result.status, null);
+  });
+}
 
 test("resolveTarget maps all supported platforms and rejects unsupported ones", () => {
   assert.deepEqual(resolveTarget("win32", "x64"), {

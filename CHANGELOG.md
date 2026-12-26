@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- 修复 Linux 和 macOS 上 npm 启动器把原生进程收到 `SIGINT` 或 `SIGTERM` 后的终止误报为成功退出（状态码 0）的问题。调用方现在能收到原始终止信号。
+
 ## 0.4.1 — 2026-12-24
 
 > **分发状态**：GitHub Releases、npm（`cua-hub` / `dsh-plugin-cua-hub`）与 Official MCP Registry 同步发布。本版本集中落地多 AI 能力实测审计后的 P1/P2 修复与文档纠偏（零新增 MCP 工具，严格维持 `8 Super / 18 Core / 60 All` 预算）。

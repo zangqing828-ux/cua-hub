@@ -22,8 +22,8 @@ async function main() {
       child.kill(sig);
     }
   };
-  process.on("SIGINT", () => forwardSignal("SIGINT"));
-  process.on("SIGTERM", () => forwardSignal("SIGTERM"));
+  process.on("SIGINT", forwardSignal);
+  process.on("SIGTERM", forwardSignal);
 
   child.on("error", (err) => {
     process.stderr.write(`[cua-hub] Failed to launch ${binaryPath}: ${err.message}\n`);
@@ -32,6 +32,8 @@ async function main() {
 
   child.on("exit", (code, signal) => {
     if (signal) {
+      // Restore the default action so we don't forward the signal back to the exited child.
+      process.off(signal, forwardSignal);
       process.kill(process.pid, signal);
       return;
     }
