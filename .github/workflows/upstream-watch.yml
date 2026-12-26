@@ -21,6 +21,7 @@ jobs:
           node-version: "22"
 
       - name: Compare upstreams
+        shell: bash # Enable pipefail so tee cannot mask a failed comparison.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/upstream_watch.mjs | tee upstream-report.md
