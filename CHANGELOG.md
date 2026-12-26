@@ -6,6 +6,8 @@
 
 ## Unreleased
 
+- 同一控件内的 **OCR 文字**现按从上到下、同行从左到右的顺序拼接，避免置信度差异打乱标签内容。
+
 ## 0.4.1 — 2026-12-24
 
 > **分发状态**：GitHub Releases、npm（`cua-hub` / `dsh-plugin-cua-hub`）与 Official MCP Registry 同步发布。本版本集中落地多 AI 能力实测审计后的 P1/P2 修复与文档纠偏（零新增 MCP 工具，严格维持 `8 Super / 18 Core / 60 All` 预算）。

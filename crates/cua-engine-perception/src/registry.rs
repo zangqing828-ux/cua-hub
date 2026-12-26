@@ -15,9 +15,8 @@
 //! 3. **Leftover OCR stands alone.** OCR boxes not absorbed by any control
 //!    become their own `Text` elements.
 //!
-//! Output is one numbered [`ElementTable`] in **reading order** (top-to-
-//! bottom, left-to-right by box origin) — the model reads a screen, not a
-//! backend dump. Ids are `1..=n` in that order.
+//! Elements and OCR lines within each control follow **reading order**
+//! (top-to-bottom, left-to-right by box origin). Controls keep their IDs.
 //!
 //! [`filter_relevant`] then trims a large registry down for the model:
 //! task keywords score each element, hits come first, and the remainder
@@ -47,6 +46,12 @@ pub struct AccessElement {
     pub address: Option<u32>,
 }
 
+fn reading_order(a: &Bbox, b: &Bbox) -> std::cmp::Ordering {
+    (a.y1, a.x1)
+        .partial_cmp(&(b.y1, b.x1))
+        .unwrap_or(std::cmp::Ordering::Equal)
+}
+
 /// Merges accessibility controls and OCR text boxes into one registry.
 ///
 /// `access` and `ocr` may each be empty; the merge degrades to the other
@@ -63,9 +68,9 @@ pub fn merge_access_and_ocr(
     ocr: &[OcrBox],
 ) -> Result<ElementTable, crate::PerceptionError> {
     // Step 2: OCR text absorbed by the control whose box contains it.
-    let mut absorbed: Vec<usize> = Vec::new();
-    let mut enhanced: Vec<Option<String>> = vec![None; access.len()];
-    for (k, o) in ocr.iter().enumerate() {
+    let mut labels = vec![Vec::new(); access.len()];
+    let mut standalone = Vec::new();
+    for o in ocr {
         // One OCR box feeds at most one control: the smallest containing one.
         let mut taker: Option<usize> = None;
         for (i, a) in access.iter().enumerate() {
@@ -83,17 +88,24 @@ pub fn merge_access_and_ocr(
             }
         }
         if let Some(i) = taker {
-            absorbed.push(k);
-            let slot = &mut enhanced[i];
-            *slot = Some(match slot.take() {
-                None => o.content.clone(),
-                Some(existing) => format!("{existing} {}", o.content),
-            });
+            labels[i].push(o);
+        } else {
+            standalone.push(o);
         }
     }
 
-    let mut elements: Vec<Element> = Vec::new();
-    for (i, a) in access.iter().enumerate() {
+    let mut elements = Vec::with_capacity(access.len() + standalone.len());
+    for (a, mut lines) in access.iter().zip(labels) {
+        // Prepared OCR is ranked by confidence, which can scramble a label.
+        let content = match lines.as_mut_slice() {
+            [] => a.name.clone(),
+            [line] => Some(line.content.clone()),
+            lines => {
+                lines.sort_by(|a, b| reading_order(&a.bbox, &b.bbox));
+                let parts: Vec<_> = lines.iter().map(|o| o.content.as_str()).collect();
+                Some(parts.join(" "))
+            }
+        };
         elements.push(Element {
             // Unification: the id IS the window_state element_index when the
             // caller anchored it; 0 means unaddressable (no anchor given).
@@ -101,15 +113,12 @@ pub fn merge_access_and_ocr(
             kind: ElementKind::Control,
             bbox: a.bbox,
             interactivity: a.interactive,
-            content: enhanced[i].clone().or_else(|| a.name.clone()),
+            content,
             role: Some(a.role.clone()),
             source: Source::Access,
         });
     }
-    for (k, o) in ocr.iter().enumerate() {
-        if absorbed.contains(&k) {
-            continue;
-        }
+    for o in standalone {
         elements.push(Element {
             id: 0,
             kind: ElementKind::Text,
@@ -125,18 +134,7 @@ pub fn merge_access_and_ocr(
     // The ORDER is for reading; the IDS are for addressing (element_index) —
     // deliberately decoupled, so a sort never renumbers an addressable
     // control.
-    elements.sort_by(|a, b| {
-        a.bbox
-            .y1
-            .partial_cmp(&b.bbox.y1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(
-                a.bbox
-                    .x1
-                    .partial_cmp(&b.bbox.x1)
-                    .unwrap_or(std::cmp::Ordering::Equal),
-            )
-    });
+    elements.sort_by(|a, b| reading_order(&a.bbox, &b.bbox));
     ElementTable::new(elements)
 }
 
@@ -239,6 +237,35 @@ mod tests {
         assert_eq!(table.len(), 1, "absorbed OCR is not a standalone element");
         assert_eq!(table.elements()[0].content.as_deref(), Some("Applications"));
         assert_eq!(table.elements()[0].source, Source::Access);
+    }
+
+    #[test]
+    fn control_text_follows_reading_order_after_ocr_confidence_sort() {
+        use crate::ocr::{prepare_ocr_boxes, OcrLine};
+
+        let line = |x: f32, y: f32, text: &str, confidence| OcrLine {
+            bbox: Bbox::new(x, y, x + 0.1, y + 0.05).unwrap(),
+            content: text.into(),
+            confidence,
+        };
+        let boxes = prepare_ocr_boxes(
+            vec![
+                line(0.2, 0.2, "Save", 0.8),
+                line(0.4, 0.2, "a", 0.9),
+                line(0.15, 0.4, "copy", 0.95),
+                line(0.1, 0.8, "Help", 0.85),
+            ],
+            0.7,
+        );
+        let panel = control(0.0, 0.0, 0.8, 0.7, "Panel", Some("File"));
+        let mut button = control(0.1, 0.1, 0.7, 0.6, "Button", None);
+        button.address = Some(12);
+        let table = merge_access_and_ocr(&[panel, button], &boxes).unwrap();
+        assert_eq!(boxes[0].content, "copy");
+        assert_eq!(
+            table.to_model_text(),
+            "- control Panel \"File\"\n[12] control Button \"Save a copy\"\n- text \"Help\""
+        );
     }
 
     #[test]
